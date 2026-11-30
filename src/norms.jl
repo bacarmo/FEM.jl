@@ -249,3 +249,44 @@ function norm_H01(
     end
     return sqrt(result)
 end
+
+"""
+    integrate_composition(F, uₕ_coefs, dof_map, element_side_lengths, W, φP)
+
+Compute ∫F(uₕ)dΩ on a uniform, axis-aligned mesh in `Dim ∈ {1,2}` spatial dimensions.
+
+# Arguments
+- `F`: Scalar function applied to the value of `uₕ`
+- `uₕ_coefs`: FE coefficient vector for `uₕ`, length `dof_map.m`
+- `dof_map`: DOF mapping (`EQoLG` connectivity, `m` free DOFs)
+- `element_side_lengths`: Side lengths of the (axis-aligned) element along each spatial dimension
+- `W`: Tensor-product Gauss quadrature weights; in 2D, `W[i,j] = wᵢwⱼ`
+- `φP`: Basis functions at each quadrature point; in 1D, `φP[i][a] = φₐ(Pᵢ)`; in 2D, `φP[i,j][a] = φₐ(Pᵢ,Pⱼ)`
+
+# Notes
+- 1D case: `W::SVector{Npg,T}`, `φP::SVector{Npg,SVector{nb,T}}`
+- 2D case: `W::SMatrix{Npg,Npg,T,Npg²}`, `φP::SMatrix{Npg,Npg,SVector{nb,T},Npg²}`
+"""
+function integrate_composition(
+    F::Fun,
+    uₕ_coefs::AbstractVector{T},
+    dof_map::DOFMap,
+    element_side_lengths::NTuple{Dim,T},
+    W::StaticArray{S,T,Dim},
+    φP::StaticArray{S,SVector{nb,T},Dim}
+) where {T,Dim,nb,S<:Tuple,Fun}
+    EQoLG = dof_map.EQoLG
+    m = dof_map.m
+    detJ = prod(element_side_lengths ./ 2)
+
+    result = zero(T)
+    for eq in EQoLG
+        cᵉ = local_coefs(uₕ_coefs, eq, m, Val(nb))
+        for (Wₖ, φPₖ) in zip(W, φP)
+            uₕ_at_xPₖ = dot(cᵉ, φPₖ)
+            Fuₕ = F(uₕ_at_xPₖ)
+            result = muladd(Wₖ, Fuₕ, result)
+        end
+    end
+    return detJ * result
+end
